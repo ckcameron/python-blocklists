@@ -19,6 +19,12 @@
 
 ## Data flow and invariants
 
+JSON string values pass through `json_feed_strings()`, which rejects whole local
+and reverse DNS records before their fields reach the shared text parser. The
+parser notifies a background coordinator of new domains; only that coordinator
+aggregates DNS results into its own set. With an explicit query budget, sorted
+foreground work keeps query priority deterministic.
+
 `parse_text()` returns network and domain sets plus an ignored-line count.
 `subtract()` sorts interval endpoints and subtracts exclusions without enumerating
 whole networks.
@@ -67,6 +73,9 @@ state/pin paths. The unit suite is safe to run without applying firewall rules.
 DNS tests use injected resolvers; a passing suite does not certify live feed uptime.
 
 ## Documentation maintenance
+
+The repository man page is `man/blocklists.1`; preview it with
+`man -l man/blocklists.1`. Keep it aligned with the actual CLI and reference table.
 
 Update the option table when `cli()` changes, and check `python blocklists --help`.
 Keep examples offline and non-mutating by default. Document exact coverage,

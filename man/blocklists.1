@@ -1,0 +1,138 @@
+.TH BLOCKLISTS 1 "2026-12-29" "python-blocklists" "User Commands"
+.SH NAME
+blocklists \- compile mixed threat feeds into reusable blocking bundles
+.SH SYNOPSIS
+.B python blocklists
+.RI [ OPTION ...]
+.RI [ FILE | DIRECTORY | URL ...]
+.SH DESCRIPTION
+Read local files, directories, or HTTP(S) indicator feeds and normalize their
+IPv4, IPv6, and domain records. Subtract configured exclusions, optionally resolve
+public A/AAAA records, and generate text lists, a report and standalone
+installers. The compiler is unprivileged and does not execute installers.
+.SH INPUTS
+Plain IP addresses, CIDRs and inclusive ranges; hosts files; domain names;
+URLs; CSV/TSV tokens and JSON string values; domain-only Adblock rules; dnsmasq
+address/server and Unbound local-zone directives. Contextual rules, PTR records,
+local DNS names and comments are not widened into blocking indicators.
+.SH OPTIONS
+.TP
+.BR \-o ", " \-\-output-dir " DIR"
+Bundle directory (default: generated).
+.TP
+.BR \-f ", " \-\-files " PATHS"
+Legacy comma-separated local paths.
+.TP
+.BR \-u ", " \-\-urls " URLS"
+Legacy comma-separated HTTP(S) feeds.
+.TP
+.BR \-el ", " \-\-external_lists " FILE"
+Read URLs or NAME URL records, one per line.
+.TP
+.BR \-dl ", " \-\-default_lists " [BOOL]"
+Include curated feed URLs. Default false.
+.TP
+.BR \-ai ", " \-\-allowed_ips " FILE"
+Address/CIDR exclusion file.
+.TP
+.BR \-ad ", " \-\-allowed_domains " FILE"
+Domain exclusion file; parents/children that would override exclusions are skipped.
+.TP
+.B \-\-include-local
+Keep explicitly listed local/private/multicast ranges. DNS still filters local answers.
+.TP
+.B \-\-no-dns
+Skip DNS enrichment. URL feeds still download.
+.TP
+.B \-\-resolver IP
+Repeatable DNS server IP.
+.TP
+.B \-\-dns-timeout SECONDS
+Per-query deadline (default: 3.0).
+.TP
+.B \-\-workers N
+Maximum concurrent DNS workers (default: 32).
+.TP
+.B \-\-max-dns-queries N
+Optional total query budget (unlimited by default).
+.TP
+.B \-\-optimizer {iprange,python}
+Use FireHOL iprange (default) or Python exact CIDR collapse.
+.TP
+.B \-\-iprange EXECUTABLE
+Path or name of the iprange program.
+.TP
+.B \-\-reduce-percent N
+Optimizer extra-entry percentage budget (default: 20).
+.TP
+.B \-\-reduce-entries N
+Optimizer minimum entry budget (default: 16384).
+.TP
+.BR \-in4 ", " \-\-ipset4_name " NAME"
+IPv4 set name (default: blocklists4).
+.TP
+.BR \-in6 ", " \-\-ipset6_name " NAME"
+IPv6 set name (default: blocklists6).
+.TP
+.B \-\-max-source-bytes N
+Maximum input bytes per source (default: 67108864).
+.TP
+.B \-\-allow-partial
+Explicitly permit failed feeds; inspect the recorded failures.
+.TP
+.B \-\-allow-empty
+Permit an empty result.
+.TP
+.BR \-oi4 ", " \-\-output_ip_list_v4 " FILE"
+Also write the unified IPv4 list to this path.
+.TP
+.BR \-oi6 ", " \-\-output_ip_list_v6 " FILE"
+Also write the unified IPv6 list to this path.
+.TP
+.BR \-od ", " \-\-output_domain_list " FILE"
+Also write the unified domain list to this path.
+.TP
+.BR \-6 ", " \-\-ipv6 " [BOOL]"
+Enable IPv6 (default true).
+.TP
+.BR \-i ", " \-\-interactive " [BOOL]"
+Prompt for input paths.
+.TP
+.B \-\-progress {auto,plain,off}
+Stage progress on stderr; automatic terminal animation is the default.
+.PP
+Compatibility options
+.BR \-\-dns-rounds ", " \-\-ptr-max-addresses ", " \-is " (" \-\-ipset "), and " \-ipt
+.RB ( \-\-iptables_rules )
+remain accepted but do not enable PTR lookups or apply rules.
+Boolean options accept 1/0, Y/N, yes/no, or true/false.
+.SH FILES
+.TP
+.I generated/ips-v4.txt, generated/ips-v6.txt, generated/domains.txt
+Compact, reusable text indicators.
+.TP
+.I generated/report.json
+Sources, failure details, DNS and optimizer results.
+.TP
+.I generated/apply-firewall.sh, generated/remove-firewall.sh
+Root-only ipset/iptables installers.
+.TP
+.I generated/apply-wrappers.py, generated/apply-unbound.py, generated/apply-dnscrypt.py
+Standalone root-only resolver and TCP Wrappers installers.
+.TP
+.I generated/apply-ebpf.py
+Root-only TC loader, monitor and removal script; requires kernel support.
+.SH EXIT STATUS
+0 on successful generation; 1 for handled operational errors; 2 for usage errors.
+.SH SAFETY
+Inspect generated bundles and reports before deployment. DNS-derived addresses
+may serve unrelated names. TC eBPF protects covered paths independently of
+iptables; it does not prevent a privileged administrator changing policy.
+.SH EXAMPLE
+.nf
+python blocklists examples/mixed-feed.txt --no-dns --optimizer python -o generated
+.fi
+.SH SEE ALSO
+The complete manual is at https://github.com/ckcameron/python-blocklists/wiki .
+.SH LICENSE
+GPL-3.0-only; see LICENSE.md. No warranty.

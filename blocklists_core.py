@@ -80,6 +80,11 @@ def ignore_dns_record(line):
 
 
 def ignore_dns_fields(kind, owner, value):
+    """Recognize reverse and local-only DNS records before token extraction.
+
+    Text and JSON feeds use different record names (RR numbers or mnemonics).
+    Keep this predicate common so both parsers exclude the same record types.
+    """
     kind = str(kind).upper()
     if kind in ("12", "PTR", "TYPE12"):
         return True
@@ -113,6 +118,28 @@ def networks(value):
     return []
 
 
+def json_feed_strings(value):
+    """Yield only JSON string values, skipping entire reverse/local DNS records.
+
+    Walking the values rather than keys allows list-shaped and object-shaped
+    feeds to share the ordinary text parser. DNS metadata must be tested before
+    its child strings are examined: an owner or PTR target is not an indicator.
+    """
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for child in value:
+            yield from json_feed_strings(child)
+    elif isinstance(value, dict):
+        record_type = value.get("type", value.get("rrtype"))
+        owner = value.get("owner", value.get("name"))
+        target = value.get("data", value.get("target", value.get("address")))
+        if record_type is not None and ignore_dns_fields(record_type, owner, target):
+            return
+        for child in value.values():
+            yield from json_feed_strings(child)
+
+
 def parse_text(text, on_progress=None, on_domain=None, *, include_local_names=False):
     """Recognize list records, never scrape domains out of comments or prose.
 
@@ -129,25 +156,7 @@ def parse_text(text, on_progress=None, on_domain=None, *, include_local_names=Fa
         except ValueError:
             pass
         else:
-
-            def strings(v):
-                if isinstance(v, str):
-                    yield v
-                elif isinstance(v, list):
-                    for child in v:
-                        yield from strings(child)
-                elif isinstance(v, dict):
-                    record_type = v.get("type", v.get("rrtype"))
-                    owner = v.get("owner", v.get("name"))
-                    value = v.get("data", v.get("target", v.get("address")))
-                    if record_type is not None and ignore_dns_fields(
-                        record_type, owner, value
-                    ):
-                        return
-                    for child in v.values():
-                        yield from strings(child)
-
-            text = "\n".join(strings(obj))
+            text = "\n".join(json_feed_strings(obj))
     rows = text.splitlines()
     for line_number, raw in enumerate(rows, 1):
         if on_progress and (
@@ -218,6 +227,8 @@ def parse_text(text, on_progress=None, on_domain=None, *, include_local_names=Fa
             else:
                 name = domain(token)
                 if name and (include_local_names or not local_dns_name(name)):
+                    # The callback feeds the background DNS coordinator only
+                    # once per domain in this source; the caller deduplicates feeds.
                     if on_domain and name not in names:
                         on_domain(name)
                     names.add(name)
@@ -267,7 +278,6 @@ def subtract(nets, exclusions):
 
 
 def domain_allowed(name, allowed):
-    # Avoid emitting a parent zone that would override an allowed child.
     """Exclude an allowed zone, its descendants, and ancestors that would block it."""
     return any(
         name == a or name.endswith("." + a) or a.endswith("." + name) for a in allowed
@@ -356,10 +366,12 @@ def enrich(
 
 
 def dns_name_eligible(name, allowed_names):
+    """DNS enrichment must never reintroduce local or explicitly allowed names."""
     return not local_dns_name(name) and not domain_allowed(name, allowed_names)
 
 
 def forward_tasks(names):
+    """Lazily schedule both forward record families; never enqueue PTR lookups."""
     return ((name, kind) for name in names for kind in ("A", "AAAA"))
 
 
@@ -394,6 +406,9 @@ class DNSQueries:
 
     def run(self, tasks, nets, allowed_nets, stopped=None):
         """Submit distinct tasks and apply completed answers on the calling thread."""
+        # Workers notify a thread-safe completion queue; the coordinator owns
+        # the pending set and all result aggregation (no mutable sets shared
+        # between DNS workers).
         ready = SimpleQueue()
         pending = set()
 
@@ -408,6 +423,8 @@ class DNSQueries:
                 address = ip.ip_address(value)
                 if any(address in network for network in DNS_LOCAL_NETS):
                     continue
+                # Report public DNS associations even if an allowlist excludes
+                # the address from the actual generated block set.
                 public_answers.append(value)
                 if not any(address in network for network in allowed_nets):
                     nets.add(ip.ip_network(address))
@@ -465,6 +482,8 @@ def background_forward_dns(queries, allowed_nets, allowed_names):
         )
 
         def collect():
+            # Sentinel ends the producer stream; waiting here ensures all
+            # background answers are merged before the final exclusion pass.
             input_names.put(None)
             future.result()
             return forward_nets
@@ -505,6 +524,8 @@ def reduce_with_iprange(executable, family, version, args):
     reduced = [
         ip.ip_network(line.strip()) for line in proc.stdout.splitlines() if line.strip()
     ]
+    # The external optimizer may trade prefix variety for more entries, but
+    # its output must cover precisely the original addresses, neither more nor less.
     if collapse(reduced) != family:
         raise ValueError("iprange changed address coverage")
     return reduced
@@ -1009,6 +1030,8 @@ def main(argv=None):
                     args.allowed_domains.read_text(), include_local_names=True
                 )[1]
             nets, names = set(), set()
+            # Report contains feed-level evidence, not just the final counts.
+            # A failed source must remain distinguishable from an empty feed.
             report = {"sources": [], "failed_sources": [], "optimizer": args.optimizer}
             queries = on_domain = collect_forward = None
             # An explicit budget keeps the existing sorted query priority.
@@ -1118,6 +1141,8 @@ def main(argv=None):
                 progress.start("[4/7] DNS enrichment", detail="Skipped (--no-dns)")
             if not args.ipv6:
                 nets = {n for n in nets if n.version == 4}
+            # Exclusions run twice: first before launching normal enrichment,
+            # then after DNS, because a public A/AAAA answer may overlap an allowlist.
             checkpoint("05-before-final-exclusions", nets, names)
             progress.start(
                 "[5/7] Final exclusions",
@@ -1150,9 +1175,11 @@ def main(argv=None):
                     len(staged_files),
                     str(args.output_dir),
                 )
-                for f in staged_files:
-                    progress.update(detail=f.name)
-                    f.replace(args.output_dir / f.name)
+                # Each replacement is atomic on this filesystem; the collection
+                # of files is not a multi-file transaction. Checkpoints survive.
+                for staged_file in staged_files:
+                    progress.update(detail=staged_file.name)
+                    staged_file.replace(args.output_dir / staged_file.name)
                     progress.update(advance=1)
             for dest, name in [
                 (args.output_ip_list_v4, "ips-v4.txt"),
