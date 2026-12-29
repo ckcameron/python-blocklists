@@ -52,6 +52,21 @@ bad.example; ignored.example
         self.assertEqual(names, {'example.org'})
         self.assertEqual(nets, {ip.ip_network('198.51.100.0/24')})
 
+    def test_json_values_share_ordered_domain_callback(self):
+        payload = {
+            'ignored-key.example': ['first.example', {'target': 'second.example'}],
+            'records': [
+                {'rrtype': 12, 'owner': 'reverse.example', 'target': 'ignored.example'},
+                'first.example',
+                {'nested': ['198.51.100.1', 'third.example']},
+            ],
+        }
+        seen = []
+        nets, names, _ = b.parse_text(json.dumps(payload), on_domain=seen.append)
+        self.assertEqual(names, {'first.example', 'second.example', 'third.example'})
+        self.assertEqual(seen, ['first.example', 'second.example', 'third.example'])
+        self.assertEqual(nets, {ip.ip_network('198.51.100.1')})
+
     def test_feed_dns_records_do_not_leak_into_blocklists(self):
         domains_seen = []
         nets, names, _ = b.parse_text('''7.100.51.198.in-addr.arpa. 300 IN PTR target.example.

@@ -9,7 +9,6 @@ import time
 
 
 def clean(text):
-    # Feed names and DNS answers must not inject terminal control sequences.
     """Remove terminal control characters from untrusted source names and details."""
     return "".join(c if c.isprintable() else " " for c in str(text))
 
@@ -25,6 +24,8 @@ class Progress:
         self.enabled = mode != "off"
         self.animated = self.enabled and mode != "plain" and self.stream.isatty()
         self.interval, self.log_interval = interval, log_interval
+        # start() calls finish() while holding this lock. RLock also lets the
+        # log handler redraw without interleaving with the spinner thread.
         self.lock = threading.RLock()
         self.stop = threading.Event()
         self.thread = None
@@ -114,7 +115,7 @@ class Progress:
             self._render_update()
 
     def dns_update(self, scheduled=0, completed=0, detail=None):
-        """Track DNS work across foreground stages and successive expansion rounds."""
+        """Track DNS work across foreground stages during background forward lookups."""
         if not self.enabled:
             return
         with self.lock:

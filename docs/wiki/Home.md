@@ -1,6 +1,6 @@
 # python-blocklists documentation
 
-I use python-blocklists to turn mixed indicator feeds into one set of domain,
+python-blocklists turns mixed indicator feeds into one set of domain,
 IPv4, and IPv6 blocklists, with installers for each enforcement layer. The
 compiler runs without privileges. Applying its output is a separate operation.
 
@@ -8,6 +8,25 @@ Start with a local offline feed, inspect the generated lists and report, then
 apply the layers your target host uses. DNS enrichment is bounded, IP coverage
 is checked after optimization, and eBPF operates independently of iptables on
 the interfaces it covers.
+
+## Pipeline
+
+```mermaid
+flowchart TD
+    Feed["Local files and URL feeds"] --> Parse["Parse indicators"]
+    Parse --> DNS["Optional forward DNS"]
+    Exclusions["Allowlist"] --> Filter["Final exclusion and exact CIDR cover"]
+    DNS --> Filter
+    Filter --> Bundle["Stage lists, report and installers"]
+    Bundle -. "review / apply separately" .-> Install["Linux enforcement"]
+    classDef data fill:#173b55,color:#fff,stroke:#3b9cce
+    classDef work fill:#164b48,color:#fff,stroke:#36b6a3
+    class Feed,Exclusions,Bundle data
+    class Parse,DNS,Filter,Install work
+```
+
+No installer is executed by the compiler. [Command-line reference](CLI-Reference.md)
+and [development](Development.md) explain limits and verification.
 
 ## Manual
 

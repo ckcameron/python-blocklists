@@ -1,18 +1,19 @@
 # python-blocklists
 
-Last signed commit: 11 November, 2026
-
-Compile mixed threat feeds into unified IPv4, IPv6 and domain lists, then generate
-**self-contained installation scripts** for ipset/iptables, TCP Wrappers, Unbound,
-dnscrypt-proxy and eBPF. Generation is unprivileged and never installs blocks.
-=======
-Compile mixed threat feeds into unified IPv4, IPv6, and domain blocklists, then
-produce self-contained installers for ipset/iptables, TCP Wrappers, Unbound,
-dnscrypt-proxy, and TC eBPF. I keep generation separate from enforcement: running
-`blocklists` writes a bundle; it never installs blocks on the host.
-
-
 ![python-blocklists](blocklists.png)
+
+![Python](https://img.shields.io/badge/Python-3.11%2B-2878b7?style=flat-square)
+![Linux](https://img.shields.io/badge/Linux-TC%20eBPF-168b83?style=flat-square)
+![License](https://img.shields.io/badge/license-GPL--3.0--only-8435be?style=flat-square)
+
+Compile mixed threat feeds into exact IPv4, IPv6, and domain blocklists, then
+generate standalone installers for ipset/iptables, TCP Wrappers, Unbound,
+dnscrypt-proxy, and TC eBPF. Generation is unprivileged and **never installs
+blocks on the host**.
+
+**On this page:** [Quick start](#quick-start) · [How it works](#how-it-works) ·
+[Documentation and wiki](#documentation-and-wiki) · [Deployment](#deployment) ·
+[Development](#development) · [License](#license)
 
 ## Quick start
 
@@ -42,22 +43,54 @@ The terminal displays stage spinners, current work, completion counts, and elaps
 time; redirected stderr uses plain progress. Use `--progress plain` or
 `--progress off` to select the display explicitly.
 
-## Documentation
+## How it works
 
-The complete manual is in [docs/wiki/Home.md](docs/wiki/Home.md), with a
-[GitHub wiki](https://github.com/ckcameron/python-blocklists/wiki) publication target.
+```mermaid
+flowchart LR
+    F["Local / HTTP(S) feeds"] --> P["Parse and normalize"]
+    A["Allowlist files"] --> X["Exclude and compact"]
+    P --> X
+    X --> D["Optional forward DNS (A / AAAA)"]
+    D --> Y["Final exclusions"]
+    Y --> C["Exact compact CIDRs"]
+    C --> O["iprange optimization + coverage check"]
+    C --> B["Staged outputs"]
+    O --> B
+    B --> R["Lists, report and standalone installers"]
+    R -. "operator review + privileged apply" .-> H["ipset / iptables, resolvers, TC eBPF"]
+    classDef data fill:#173b55,color:#fff,stroke:#3b9cce
+    classDef stage fill:#164b48,color:#fff,stroke:#36b6a3
+    classDef apply fill:#502f73,color:#fff,stroke:#b382eb
+    class F,A,R data
+    class P,X,D,Y,C,O,B stage
+    class H apply
+```
 
-- [Getting started](docs/wiki/Getting-Started.md)
-- [Input formats and sources](docs/wiki/Input-Formats.md)
-- [Complete CLI reference](docs/wiki/CLI-Reference.md)
-- [DNS enrichment and exclusions](docs/wiki/DNS-and-Exclusions.md)
-- [Progress and report fields](docs/wiki/Progress-and-Reports.md)
-- [Output bundle](docs/wiki/Outputs.md)
-- [Firewall, Wrappers, and resolver deployment](docs/wiki/Deployment.md)
-- [eBPF enforcement and monitoring](docs/wiki/eBPF.md)
-- [Troubleshooting and recovery](docs/wiki/Troubleshooting.md)
-- [Development and testing](docs/wiki/Development.md)
-- [References and license](docs/wiki/References.md)
+An optional background executor begins eligible forward DNS lookups during feed
+parsing when no explicit query budget is supplied. After both paths finish, the
+compiler subtracts exclusions again. The optimizer may change prefix layout but
+must preserve exact address coverage. Only the operator runs generated installers;
+the compiler never touches live firewall state.
+
+## Documentation and wiki
+
+The [GitHub wiki](https://github.com/ckcameron/python-blocklists/wiki) is the published
+manual. The version-controlled [manual source](docs/wiki/Home.md) is reviewed with
+changes to code; [the CLI man page](man/blocklists.1) is available in the repository.
+
+| Topic | Published wiki | Version-controlled page |
+| --- | --- | --- |
+| Getting started | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/Getting-Started) | [Source](docs/wiki/Getting-Started.md) |
+| Inputs and formats | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/Input-Formats) | [Source](docs/wiki/Input-Formats.md) |
+| CLI reference | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/CLI-Reference) | [Source](docs/wiki/CLI-Reference.md) |
+| DNS and exclusions | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/DNS-and-Exclusions) | [Source](docs/wiki/DNS-and-Exclusions.md) |
+| Progress and reports | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/Progress-and-Reports) | [Source](docs/wiki/Progress-and-Reports.md) |
+| Output bundle | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/Outputs) | [Source](docs/wiki/Outputs.md) |
+| Deployment | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/Deployment) | [Source](docs/wiki/Deployment.md) |
+| eBPF monitoring and enforcement | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/eBPF) | [Source](docs/wiki/eBPF.md) |
+| Troubleshooting and recovery | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/Troubleshooting) | [Source](docs/wiki/Troubleshooting.md) |
+| Development and testing | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/Development) | [Source](docs/wiki/Development.md) |
+| References and license | [Wiki](https://github.com/ckcameron/python-blocklists/wiki/References) | [Source](docs/wiki/References.md) |
 
 ## Deployment
 
@@ -91,6 +124,8 @@ python -m unittest discover -s tests -v
 
 See the [developer guide](docs/wiki/Development.md) for the source map, data flow,
 map ABI, integration tests, and wiki publication workflow.
+
+## License
 
 Copyright 2025–2026 CK Cameron (chase@ckcameron.net). **GPL-3.0-only**;
 see [LICENSE.md](LICENSE.md).

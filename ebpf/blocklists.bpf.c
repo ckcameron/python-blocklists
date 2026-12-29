@@ -111,6 +111,8 @@ static __always_inline int filter(struct __sk_buff *skb, __u32 direction)
         if (bpf_skb_load_bytes_relative(skb, offset, &hdr, sizeof(hdr), BPF_HDR_START_NET)
             || hdr.version != 4 || hdr.ihl < 5)
             return deny(skb, 0);
+        // Search with the full address width; LPM selects the longest
+        // matching prefix already loaded in blocked4, including CIDRs.
         struct key4 key = { .prefixlen = 32 };
         event.family = 4;
         __builtin_memcpy(key.address, &hdr.saddr, 4);
@@ -129,6 +131,7 @@ static __always_inline int filter(struct __sk_buff *skb, __u32 direction)
         if (bpf_skb_load_bytes_relative(skb, offset, &hdr, sizeof(hdr), BPF_HDR_START_NET)
             || hdr.version != 6)
             return deny(skb, 0);
+        // The IPv6 trie uses the same lookup convention with 128 address bits.
         struct key6 key = { .prefixlen = 128 };
         event.family = 6;
         __builtin_memcpy(key.address, &hdr.saddr, 16);

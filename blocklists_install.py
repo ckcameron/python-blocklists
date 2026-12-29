@@ -132,6 +132,8 @@ def main(kind, payload):
                 elif previous.resolve() != target.resolve():
                     raise ValueError(f"Existing blocklist does not exist: {previous}")
             payload = managed_block(user_rules, payload)
+        # Keep the previous contents in memory as well as conventional .bak
+        # copies. A failed validation/reload must restore absence as well as data.
         saved = {config: original if config.exists() else None}
         if target:
             saved[target] = target.read_text() if target.exists() else None

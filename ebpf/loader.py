@@ -15,6 +15,9 @@ import tempfile
 import time
 import uuid
 
+# Keep the kernel slot and persistent state stable across bundle updates.
+# The ownership check in attach() distinguishes our previous program IDs
+# from unrelated TC policy before replacing any filter.
 PREF = "1"
 HANDLE = "0xb10c"
 ROOT = Path("/sys/fs/bpf/python_blocklists")
@@ -191,6 +194,8 @@ def install(source, networks, interfaces):
         ]
         recovery = dict(previous)
         recovery["netns"] = os.readlink("/proc/self/ns/net")
+        # Snapshot before modifying TC. A partial attach leaves these pins and
+        # ownership IDs available for the next install/remove operation.
         recovery["interfaces"] = live_links()
         recovery["program_ids"] = list(set(previous.get("program_ids", []) + ids))
         recovery["pending_pin"] = str(generation)
@@ -239,6 +244,7 @@ def monitor(state):
             )
             for v in record["values"]
         ]
+        # A per-CPU hash has one counter pair per CPU, not a single total.
         packets = sum(v[0] for v in values)
         size = sum(v[1] for v in values)
         print(

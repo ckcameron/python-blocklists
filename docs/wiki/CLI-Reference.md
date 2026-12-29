@@ -9,7 +9,7 @@ input paths. Use `--output-dir` instead of the old `--ipset_location`; arbitrary
 The old implicit rereading/appending of output files is removed; pass previous
 lists explicitly as inputs if accumulation is intended.
 
-
+The standalone repository [manual page](https://github.com/ckcameron/python-blocklists/blob/main/man/blocklists.1) can be opened using `man -l man/blocklists.1`.
 
 ## Generator options
 
